@@ -243,7 +243,8 @@ function doPost(e) {
     if (a === 'toggleRule') return json_({ok: true, rules: toggleRule_(req.ruleId, req.active)});
     if (a === 'spend') return json_({ok: true, spend: spendSummary_()});
     if (a === 'setThumb') return json_({ok: true, done: setThumb_(req.id, req.thumb || '')});
-    if (a === 'import') return json_({ok: true, card: importCard_(req.card || {}, req.photoUrls || [])});
+    if (a === 'import') return json_({ok: true, card: importCard_(req.card || {}, req.photoUrls || [], req.photos || [])});
+    if (a === 'addPhotos') return json_({ok: true, card: addPhotos_(req.id, req.photos || [])});
     if (a === 'setPhotos') return json_({ok: true, card: updateCard_(req.id, {photos: (req.photos || []).join(',')}, true)});
     return json_({ok: false, error: 'Неизвестное действие'});
   } catch (err) {
@@ -337,7 +338,7 @@ function getPhoto_(fileId) {
 }
 
 function setThumb_(id, thumb) {
-  if (!thumb || thumb.length > 49000) return false;
+  if (thumb.length > 49000) return false;
   var sh = sheet_('thumbs'); var n = sh.getLastRow();
   if (n >= 2) {
     var ids = sh.getRange(2, 1, n - 1, 1).getValues();
@@ -379,15 +380,30 @@ function ogImage_(url) {
   } catch (e) { return ''; }
 }
 
-function importCard_(fields, photoUrls) {
+function savePhotosB64_(id, photos, start) {
+  var folder = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('PHOTOS_ID'));
+  return photos.map(function (p, i) {
+    return folder.createFile(Utilities.newBlob(Utilities.base64Decode(p.data), p.mime || 'image/jpeg', id + '-' + (start + i + 1) + '.jpg')).getId();
+  });
+}
+
+function addPhotos_(id, photos) {
+  var c = getCard_(id);
+  var ids = String(c.photos || '').split(',').filter(String);
+  c.photos = ids.concat(savePhotosB64_(id, photos, ids.length)).join(',');
+  writeCard_(c);
+  return c;
+}
+
+function importCard_(fields, photoUrls, photosB64) {
   var c = {};
   FIELDS.forEach(function (f) { c[f[0]] = ''; });
   Object.keys(fields).forEach(function (k) { if (EDITABLE.indexOf(k) >= 0 || k === 'comment_raw') c[k] = fields[k]; });
   c.id = newId_(); c.created = new Date(); c.status = 'готово';
   if (!c.comment_raw) c.comment_raw = c.comment;
   var urls = photoUrls.slice();
-  if (!urls.length && c.url && /^https?:/.test(c.url)) { var og = ogImage_(c.url); if (og) urls.push(og); }
-  var ids = [];
+  var ids = savePhotosB64_(c.id, photosB64 || [], 0);
+  if (!urls.length && !ids.length && c.url && /^https?:/.test(c.url) && !/instagram\.com|notion\.(so|com)/i.test(c.url)) { var og = ogImage_(c.url); if (og) urls.push(og); }
   urls.forEach(function (u, i) { try { var id = savePhotoFromUrl_(u, c.id + '-' + (i + 1)); if (id) ids.push(id); } catch (e) {} });
   c.photos = ids.join(',');
   writeCard_(c);
@@ -562,7 +578,7 @@ function processCard_(id) {
     if (c.url && /pinterest\.|pin\.it\//i.test(c.url)) {
       try { pin = pinterestInfo_(c.url); if (pin) attachPinterest_(c, pin); } catch (e) { pin = null; }
     }
-    if (!pin && c.url && !c.photos && /^https?:/.test(c.url)) {
+    if (!pin && c.url && !c.photos && /^https?:/.test(c.url) && !/instagram\.com|notion\.(so|com)/i.test(c.url)) {
       try { var og = ogImage_(c.url); if (og) { var fid = savePhotoFromUrl_(og, c.id + '-ссылка'); if (fid) c.photos = fid; } } catch (e) {}
     }
     var content = [];
