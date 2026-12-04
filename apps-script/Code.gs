@@ -242,6 +242,9 @@ function doPost(e) {
     if (a === 'rules') return json_({ok: true, rules: listRules_()});
     if (a === 'toggleRule') return json_({ok: true, rules: toggleRule_(req.ruleId, req.active)});
     if (a === 'spend') return json_({ok: true, spend: spendSummary_()});
+    if (a === 'setThumb') return json_({ok: true, done: setThumb_(req.id, req.thumb || '')});
+    if (a === 'import') return json_({ok: true, card: importCard_(req.card || {}, req.photoUrls || [])});
+    if (a === 'setPhotos') return json_({ok: true, card: updateCard_(req.id, {photos: (req.photos || []).join(',')}, true)});
     return json_({ok: false, error: 'Неизвестное действие'});
   } catch (err) {
     return json_({ok: false, error: String(err && err.message || err)});
@@ -331,6 +334,64 @@ function getThumbs_(ids) {
 
 function getPhoto_(fileId) {
   return Utilities.base64Encode(DriveApp.getFileById(fileId).getBlob().getBytes());
+}
+
+function setThumb_(id, thumb) {
+  if (!thumb || thumb.length > 49000) return false;
+  var sh = sheet_('thumbs'); var n = sh.getLastRow();
+  if (n >= 2) {
+    var ids = sh.getRange(2, 1, n - 1, 1).getValues();
+    for (var i = 0; i < ids.length; i++) if (String(ids[i][0]) === String(id)) { sh.getRange(i + 2, 2).setValue(thumb); return true; }
+  }
+  sh.appendRow([id, thumb]);
+  return true;
+}
+
+// Сохраняет картинку по ссылке на Диск. HEIC и другие форматы, которые не понимают браузер и Claude, переводит в JPEG через превью Google Диска.
+function savePhotoFromUrl_(url, baseName) {
+  var folder = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('PHOTOS_ID'));
+  var res = UrlFetchApp.fetch(url, {muteHttpExceptions: true, followRedirects: true});
+  if (res.getResponseCode() >= 400) return '';
+  var blob = res.getBlob();
+  var type = String(blob.getContentType() || '').toLowerCase();
+  var okTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+  if (okTypes.indexOf(type) >= 0) return folder.createFile(blob.setName(baseName + '.' + type.split('/')[1])).getId();
+  var orig = folder.createFile(blob.setName(baseName + '-оригинал'));
+  var token = ScriptApp.getOAuthToken();
+  for (var i = 0; i < 8; i++) {
+    Utilities.sleep(3000);
+    var th = UrlFetchApp.fetch('https://drive.google.com/thumbnail?sz=w1600&id=' + orig.getId(), {headers: {Authorization: 'Bearer ' + token}, muteHttpExceptions: true});
+    if (th.getResponseCode() === 200 && /image\//.test(String(th.getBlob().getContentType()))) {
+      return folder.createFile(th.getBlob().setName(baseName + '.jpg')).getId();
+    }
+  }
+  return '';
+}
+
+function ogImage_(url) {
+  try {
+    var ua = /instagram\.com/i.test(url) ? 'facebookexternalhit/1.1' : 'Mozilla/5.0 (Macintosh) Merchinder';
+    var r = UrlFetchApp.fetch(url, {muteHttpExceptions: true, followRedirects: true, headers: {'User-Agent': ua}});
+    if (r.getResponseCode() >= 400) return '';
+    var m = r.getContentText().slice(0, 300000).match(/<meta[^>]+property=["']og:image(?::url)?["'][^>]*content=["']([^"']+)["']/i)
+      || r.getContentText().slice(0, 300000).match(/<meta[^>]+content=["']([^"']+)["'][^>]*property=["']og:image["']/i);
+    return m ? decodeHtml_(m[1]) : '';
+  } catch (e) { return ''; }
+}
+
+function importCard_(fields, photoUrls) {
+  var c = {};
+  FIELDS.forEach(function (f) { c[f[0]] = ''; });
+  Object.keys(fields).forEach(function (k) { if (EDITABLE.indexOf(k) >= 0 || k === 'comment_raw') c[k] = fields[k]; });
+  c.id = newId_(); c.created = new Date(); c.status = 'готово';
+  if (!c.comment_raw) c.comment_raw = c.comment;
+  var urls = photoUrls.slice();
+  if (!urls.length && c.url && /^https?:/.test(c.url)) { var og = ogImage_(c.url); if (og) urls.push(og); }
+  var ids = [];
+  urls.forEach(function (u, i) { try { var id = savePhotoFromUrl_(u, c.id + '-' + (i + 1)); if (id) ids.push(id); } catch (e) {} });
+  c.photos = ids.join(',');
+  writeCard_(c);
+  return c;
 }
 
 /* ---------- новая запись ---------- */
@@ -500,6 +561,9 @@ function processCard_(id) {
     var pin = null;
     if (c.url && /pinterest\.|pin\.it\//i.test(c.url)) {
       try { pin = pinterestInfo_(c.url); if (pin) attachPinterest_(c, pin); } catch (e) { pin = null; }
+    }
+    if (!pin && c.url && !c.photos && /^https?:/.test(c.url)) {
+      try { var og = ogImage_(c.url); if (og) { var fid = savePhotoFromUrl_(og, c.id + '-ссылка'); if (fid) c.photos = fid; } } catch (e) {}
     }
     var content = [];
     String(c.photos || '').split(',').filter(String).slice(0, 4).forEach(function (fid) {

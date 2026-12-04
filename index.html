@@ -230,9 +230,35 @@
       return call('thumbs', { ids: [id] }).then(function (t) { Object.keys(t.thumbs).forEach(function (k) { state.thumbs[k] = t.thumbs[k]; }); return p; });
     }).then(function (p) {
       delete processing[id];
+      makeThumbs();
       if (tab === 'list') renderList(); if (tab === 'card') renderCard(p.card.id);
       if (!silent) toast(p.card.status === 'готово' ? 'Карточка «' + p.card.title + '» готова' : 'Не получилось заполнить карточку: ' + p.card.status, 5000);
     }).catch(function (e) { delete processing[id]; if (!silent) toast('Ошибка разбора: ' + e.message, 5000); });
+  }
+  function makeThumbs() {
+    var queue = state.cards.filter(function (c) { return c.photos && !state.thumbs[c.id]; });
+    (function next() {
+      var c = queue.shift(); if (!c) return;
+      var fid = String(c.photos).split(',')[0];
+      call('photo', { fileId: fid }).then(function (j) {
+        return new Promise(function (resolve) {
+          var img = new Image();
+          img.onload = function () {
+            var s = Math.min(1, 360 / Math.max(img.width, img.height));
+            var cv = document.createElement('canvas'); cv.width = Math.round(img.width * s); cv.height = Math.round(img.height * s);
+            cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+            resolve(cv.toDataURL('image/jpeg', 0.6));
+          };
+          img.onerror = function () { resolve(''); };
+          img.src = 'data:image/jpeg;base64,' + j.data;
+        });
+      }).then(function (thumb) {
+        if (!thumb) return;
+        state.thumbs[c.id] = thumb;
+        if (tab === 'list') renderList();
+        return call('setThumb', { id: c.id, thumb: thumb });
+      }).catch(function () {}).then(next);
+    })();
   }
   function processStale() {
     var now = Date.now();
@@ -419,7 +445,7 @@
   function start() {
     document.getElementById('nav').style.display = '';
     go('add');
-    loadCards().then(function () { if (tab === 'list') renderList(); processStale(); }).catch(function (e) {
+    loadCards().then(function () { if (tab === 'list') renderList(); processStale(); makeThumbs(); }).catch(function (e) {
       if (/код/i.test(e.message)) { store('code', null); renderLogin(e.message); } else toast('Не загрузились карточки: ' + e.message, 5000);
     });
   }
