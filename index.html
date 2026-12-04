@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Мерчиндер</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Мерчиндер">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#111111">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+  :root { --ink:#111; --muted:#6b6b6b; --line:#e4e4e4; --bg:#fafaf7; --green:#2ea043; --green-soft:#e7f5ea; --red:#c62828; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { padding-bottom:calc(72px + env(safe-area-inset-bottom)); }
+  header { position:sticky; top:0; z-index:5; background:var(--bg); padding:calc(10px + env(safe-area-inset-top)) 16px 10px; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; }
+  header h1 { font-size:20px; margin:0; letter-spacing:.2px; }
+  header small { color:var(--muted); }
+  main { max-width:760px; margin:0 auto; padding:16px; }
+  nav { position:fixed; bottom:0; left:0; right:0; background:#fff; border-top:1px solid var(--line); display:flex; padding-bottom:env(safe-area-inset-bottom); z-index:5; }
+  nav button { flex:1; background:none; border:0; padding:10px 4px 12px; font-size:13px; color:var(--muted); }
+  nav button.on { color:var(--ink); font-weight:600; }
+  nav button[disabled] { opacity:.35; }
+  label { display:block; font-weight:600; margin:16px 0 6px; }
+  input[type=text], input[type=url], input[type=search], textarea, select { width:100%; border:1px solid var(--line); border-radius:10px; padding:11px 12px; font:inherit; background:#fff; }
+  textarea { min-height:110px; resize:vertical; }
+  .btn { display:inline-block; border:0; border-radius:10px; padding:12px 16px; font:inherit; font-weight:600; background:var(--ink); color:#fff; }
+  .btn.green { background:var(--green); }
+  .btn.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  .btn.small { padding:7px 10px; font-size:14px; font-weight:500; }
+  .btn.wide { width:100%; margin-top:18px; }
+  .btn[disabled] { opacity:.5; }
+  .hint { color:var(--muted); font-size:14px; margin-top:6px; }
+  .photos { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .photos img { width:84px; height:84px; object-fit:cover; border-radius:8px; border:1px solid var(--line); }
+  .pick { display:flex; gap:8px; }
+  .pick label.btn { margin:0; flex:1; text-align:center; font-weight:600; }
+  .pick input { display:none; }
+  .filters { display:flex; gap:8px; margin-bottom:12px; }
+  .filters select { flex:1; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:12px; }
+  .tile { background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden; cursor:pointer; }
+  .tile .ph { aspect-ratio:1/1; background:#f0f0ec center/cover no-repeat; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:13px; }
+  .tile .tx { padding:8px 10px 10px; }
+  .tile .t { font-weight:600; font-size:14px; line-height:1.3; }
+  .tile .k { color:var(--muted); font-size:12px; margin-top:3px; }
+  .badge { display:inline-block; font-size:12px; padding:2px 8px; border-radius:20px; background:var(--green-soft); color:#1a6b2c; }
+  .badge.warn { background:#fdecea; color:var(--red); }
+  .badge.wait { background:#f1f1ee; color:var(--muted); }
+  .card h2 { margin:6px 0 4px; font-size:22px; }
+  .card .meta { color:var(--muted); font-size:14px; }
+  .card .big { width:100%; border-radius:12px; margin-top:12px; border:1px solid var(--line); background:#f0f0ec; }
+  .field { border-top:1px solid var(--line); padding:12px 0; }
+  .field .fh { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .field .fn { font-weight:600; font-size:14px; color:var(--muted); }
+  .field .fv { white-space:pre-wrap; margin-top:4px; }
+  .field .fv.quote { border-left:3px solid var(--green); padding-left:10px; }
+  .field .tools button { background:none; border:0; color:var(--muted); font-size:13px; padding:4px 6px; }
+  .box { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; margin-top:10px; }
+  .reply { background:var(--green-soft); border-radius:10px; padding:10px 12px; margin-top:10px; font-size:15px; }
+  .rule { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:10px; }
+  .rule.off { opacity:.45; }
+  .rule .rt { font-size:12px; color:var(--muted); margin-bottom:4px; }
+  .linkchip { display:inline-block; margin:4px 6px 0 0; padding:4px 10px; border-radius:20px; border:1px solid var(--line); background:#fff; font-size:14px; cursor:pointer; }
+  .toast { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(84px + env(safe-area-inset-bottom)); background:var(--ink); color:#fff; padding:10px 14px; border-radius:10px; font-size:14px; z-index:20; max-width:90%; }
+  .empty { color:var(--muted); text-align:center; padding:40px 10px; }
+  a { color:var(--ink); }
+</style>
+</head>
+<body>
+<header><h1>Мерчиндер</h1><small id="hdr"></small></header>
+<main id="app"></main>
+<nav id="nav">
+  <button data-tab="add">Добавить</button>
+  <button data-tab="list">Карточки</button>
+  <button data-tab="graph" disabled>Граф<br><small>скоро</small></button>
+  <button data-tab="match" disabled>Подбор<br><small>скоро</small></button>
+  <button data-tab="rules">Правила</button>
+</nav>
+<script src="config.js"></script>
+<script>
+(function () {
+  'use strict';
+  var API = window.MERCHINDER_API;
+  var state = { code: store('code'), cards: [], thumbs: {}, kinds: [], priemy: [], filterKind: '', filterPriem: '', q: '', photos: [] };
+  var app = document.getElementById('app');
+
+  function store(k, v) {
+    try { if (v === undefined) return localStorage.getItem('m_' + k) || ''; if (v === null) localStorage.removeItem('m_' + k); else localStorage.setItem('m_' + k, v); } catch (e) { return ''; }
+  }
+  function el(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      if (k === 'text') n.textContent = attrs[k];
+      else if (k === 'onclick' || k === 'oninput' || k === 'onchange') n[k] = attrs[k];
+      else n.setAttribute(k, attrs[k]);
+    });
+    (kids || []).forEach(function (c) { if (c) n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return n;
+  }
+  function toast(t, ms) {
+    var d = el('div', { 'class': 'toast', text: t }); document.body.appendChild(d);
+    setTimeout(function () { d.remove(); }, ms || 3000);
+  }
+  function call(action, data) {
+    var body = Object.assign({ action: action, code: state.code }, data || {});
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (!j.ok) throw new Error(j.error || 'Ошибка'); return j; });
+  }
+
+  /* ---------- навигация ---------- */
+  var tab = 'add';
+  document.getElementById('nav').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b || b.disabled) return; go(b.getAttribute('data-tab'));
+  });
+  function go(t, arg) {
+    tab = t;
+    Array.prototype.forEach.call(document.querySelectorAll('nav button'), function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === t); });
+    window.scrollTo(0, 0);
+    if (t === 'add') renderAdd();
+    if (t === 'list') renderList();
+    if (t === 'card') renderCard(arg);
+    if (t === 'rules') renderRules();
+  }
+
+  /* ---------- вход ---------- */
+  function renderLogin(msg) {
+    document.getElementById('nav').style.display = 'none';
+    app.innerHTML = '';
+    var inp = el('input', { type: 'text', placeholder: 'Код входа', autocomplete: 'off' });
+    app.appendChild(el('div', {}, [
+      el('p', { text: 'Введи код входа. Его нужно ввести один раз на каждом устройстве.' }),
+      inp,
+      el('button', { 'class': 'btn wide', text: 'Войти', onclick: function () {
+        state.code = inp.value.trim();
+        call('ping').then(function () { store('code', state.code); start(); }).catch(function (e) { renderLogin(e.message); });
+      } }),
+      msg ? el('p', { 'class': 'hint', text: msg }) : null
+    ]));
+  }
+
+  /* ---------- добавить ---------- */
+  function renderAdd() {
+    app.innerHTML = '';
+    var params = new URLSearchParams(location.search);
+    var shared = params.get('url') || params.get('link') || '';
+    var sharedText = params.get('text') || '';
+    if (!shared && /^https?:\/\//.test(sharedText)) { shared = sharedText; sharedText = ''; }
+    if (shared || sharedText) history.replaceState(null, '', location.pathname);
+
+    var preview = el('div', { 'class': 'photos' });
+    function redraw() {
+      preview.innerHTML = '';
+      state.photos.forEach(function (p, i) {
+        var im = el('img', { src: p.thumbUrl, alt: '' });
+        im.onclick = function () { if (confirm('Убрать фото?')) { state.photos.splice(i, 1); redraw(); } };
+        preview.appendChild(im);
+      });
+    }
+    function picker(text, capture) {
+      var input = el('input', { type: 'file', accept: 'image/*' });
+      if (capture) input.setAttribute('capture', 'environment'); else input.setAttribute('multiple', '');
+      input.onchange = function () {
+        var files = Array.prototype.slice.call(input.files || []);
+        Promise.all(files.map(prepPhoto)).then(function (ps) { state.photos = state.photos.concat(ps); redraw(); input.value = ''; });
+      };
+      return el('label', { 'class': 'btn ghost' }, [text, input]);
+    }
+    var url = el('input', { type: 'url', placeholder: 'https://…', value: shared });
+    var comment = el('textarea', { placeholder: 'Что здесь зацепило? Можно надиктовать: кнопка микрофона на клавиатуре.' });
+    comment.value = sharedText;
+    var save = el('button', { 'class': 'btn green wide', text: 'Сохранить' });
+    save.onclick = function () {
+      if (!state.photos.length && !url.value.trim() && !comment.value.trim()) { toast('Добавь фото, ссылку или комментарий'); return; }
+      save.disabled = true; save.textContent = 'Сохраняю…';
+      call('add', {
+        url: url.value.trim(), comment: comment.value.trim(),
+        photos: state.photos.map(function (p) { return { mime: 'image/jpeg', data: p.full }; }),
+        thumb: state.photos.length ? state.photos[0].thumb : ''
+      }).then(function (j) {
+        state.photos = [];
+        state.cards.unshift(j.card);
+        toast('Сохранено. Claude заполняет карточку');
+        call('process', { id: j.card.id }).then(function (p) { replaceCard(p.card); if (tab === 'list') renderList(); if (tab === 'card') renderCard(p.card.id); toast('Карточка «' + p.card.title + '» готова'); })
+          .catch(function (e) { toast('Ошибка разбора: ' + e.message, 5000); });
+        go('list');
+      }).catch(function (e) { save.disabled = false; save.textContent = 'Сохранить'; toast('Не сохранилось: ' + e.message, 5000); });
+    };
+    app.appendChild(el('div', {}, [
+      el('label', { text: 'Фото' }),
+      el('div', { 'class': 'pick' }, [picker('Снять', true), picker('Из галереи', false)]),
+      preview,
+      el('label', { text: 'Ссылка' }), url,
+      el('div', { 'class': 'hint', text: 'Instagram и Pinterest часто не открываются для Claude – лучше приложи скриншот.' }),
+      el('label', { text: 'Комментарий' }), comment,
+      save
+    ]));
+    redraw();
+  }
+
+  function prepPhoto(file) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image();
+      var u = URL.createObjectURL(file);
+      img.onload = function () {
+        function draw(max, q) {
+          var s = Math.min(1, max / Math.max(img.width, img.height));
+          var c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          return c.toDataURL('image/jpeg', q);
+        }
+        var full = draw(1600, 0.85), thumb = draw(360, 0.6);
+        URL.revokeObjectURL(u);
+        resolve({ full: full.split(',')[1], thumb: thumb, thumbUrl: thumb });
+      };
+      img.onerror = reject; img.src = u;
+    });
+  }
+
+  /* ---------- список ---------- */
+  function replaceCard(c) {
+    for (var i = 0; i < state.cards.length; i++) if (state.cards[i].id === c.id) { state.cards[i] = c; return; }
+    state.cards.unshift(c);
+  }
+  function loadCards() {
+    return call('list').then(function (j) {
+      state.cards = j.cards; state.kinds = j.kinds; state.priemy = j.priemy;
+      var need = j.cards.map(function (c) { return c.id; }).filter(function (id) { return !(id in state.thumbs); });
+      if (!need.length) return;
+      return call('thumbs', { ids: need }).then(function (t) { Object.keys(t.thumbs).forEach(function (k) { state.thumbs[k] = t.thumbs[k]; }); });
+    });
+  }
+  function statusBadge(c) {
+    if (c.status === 'готово') return null;
+    if (c.status === 'разбирается') return el('span', { 'class': 'badge wait', text: 'разбирается' });
+    return el('span', { 'class': 'badge warn', text: 'ошибка' });
+  }
+  function renderList() {
+    app.innerHTML = '';
+    var q = el('input', { type: 'search', placeholder: 'Поиск по тексту', value: state.q });
+    q.oninput = function () { state.q = q.value; drawGrid(); };
+    var kind = el('select', {}, [el('option', { value: '', text: 'Все виды' })].concat(state.kinds.map(function (k) { return el('option', { value: k, text: k }); })));
+    kind.value = state.filterKind; kind.onchange = function () { state.filterKind = kind.value; drawGrid(); };
+    var pr = el('select', {}, [el('option', { value: '', text: 'Все приемы' })].concat(state.priemy.map(function (p) { return el('option', { value: p.name, text: p.name }); })));
+    pr.value = state.filterPriem; pr.onchange = function () { state.filterPriem = pr.value; drawGrid(); };
+    var grid = el('div', { 'class': 'grid' });
+    var showArch = false;
+    var arch = el('button', { 'class': 'btn ghost small', text: 'Показать архив' });
+    arch.onclick = function () { showArch = !showArch; arch.textContent = showArch ? 'Скрыть архив' : 'Показать архив'; drawGrid(); };
+    function drawGrid() {
+      grid.innerHTML = '';
+      var ql = state.q.toLowerCase();
+      var list = state.cards.filter(function (c) {
+        if (!showArch && c.archived === 'да') return false;
+        if (state.filterKind && c.kind !== state.filterKind) return false;
+        if (state.filterPriem && (c.priemy || '').toLowerCase().indexOf(state.filterPriem.toLowerCase()) < 0) return false;
+        if (ql) { var all = Object.keys(c).map(function (k) { return c[k]; }).join(' ').toLowerCase(); if (all.indexOf(ql) < 0) return false; }
+        return true;
+      });
+      if (!list.length) { grid.appendChild(el('div', { 'class': 'empty', text: state.cards.length ? 'Ничего не нашлось' : 'Пока пусто. Добавь первую находку.' })); return; }
+      list.forEach(function (c) {
+        var ph = el('div', { 'class': 'ph' }, state.thumbs[c.id] ? [] : [c.kind || '']);
+        if (state.thumbs[c.id]) ph.style.backgroundImage = 'url("' + state.thumbs[c.id] + '")';
+        grid.appendChild(el('div', { 'class': 'tile', onclick: function () { go('card', c.id); } }, [
+          ph, el('div', { 'class': 'tx' }, [el('div', { 'class': 't', text: c.title || 'Без названия' }), el('div', { 'class': 'k' }, [c.kind || '', ' ', statusBadge(c)])])
+        ]));
+      });
+    }
+    app.appendChild(el('div', {}, [q, el('div', { 'class': 'filters', style: 'margin-top:8px' }, [kind, pr]), grid, el('div', { style: 'margin-top:16px;text-align:center' }, [arch])]));
+    drawGrid();
+  }
+
+  /* ---------- карточка ---------- */
+  var CARD_FIELDS = [
+    ['what', 'Что это'], ['comment', 'Комментарий Даши'], ['look', 'На что смотреть'], ['apply', 'Как можно применить'],
+    ['tasks', 'Задачи'], ['audience', 'Для кого'], ['where', 'Где пользуются'], ['senses', 'Ощущения'], ['effect', 'Эффект'],
+    ['priemy', 'Приемы'], ['new_priemy', 'Новые приемы'], ['mechanics', 'Механика'], ['lifetime', 'Срок жизни'],
+    ['materials', 'Материалы'], ['feasibility', 'Реализуемость'], ['source_note', 'Источник'], ['url', 'Ссылка']
+  ];
+  function findCard(id) { for (var i = 0; i < state.cards.length; i++) if (state.cards[i].id === id) return state.cards[i]; return null; }
+  function findByTitle(t) { t = t.trim().toLowerCase(); for (var i = 0; i < state.cards.length; i++) if ((state.cards[i].title || '').toLowerCase() === t) return state.cards[i]; return null; }
+
+  function renderCard(id) {
+    var c = findCard(id); if (!c) { go('list'); return; }
+    app.innerHTML = '';
+    var wrap = el('div', { 'class': 'card' });
+    wrap.appendChild(el('button', { 'class': 'btn ghost small', text: '← Карточки', onclick: function () { go('list'); } }));
+    wrap.appendChild(el('h2', { text: c.title || 'Без названия' }));
+    wrap.appendChild(el('div', { 'class': 'meta' }, [(c.kind || '') + ' · ' + (c.created || '').slice(0, 10) + ' ', statusBadge(c)]));
+    if (c.status && c.status.indexOf('ошибка') === 0) wrap.appendChild(el('div', { 'class': 'reply', text: c.status }));
+    var photos = String(c.photos || '').split(',').filter(String);
+    if (photos.length) {
+      var box = el('div');
+      photos.forEach(function (fid) {
+        var im = el('img', { 'class': 'big', alt: '' });
+        if (state.thumbs[c.id]) im.src = state.thumbs[c.id];
+        call('photo', { fileId: fid }).then(function (j) { im.src = 'data:image/jpeg;base64,' + j.data; }).catch(function () {});
+        box.appendChild(im);
+      });
+      wrap.appendChild(box);
+    }
+    CARD_FIELDS.forEach(function (f) {
+      var key = f[0], name = f[1], val = c[key] || '';
+      if (!val && ['what', 'look', 'new_priemy'].indexOf(key) >= 0) return;
+      var fv = el('div', { 'class': 'fv' + (key === 'comment' ? ' quote' : '') });
+      if (key === 'url' && val) fv.appendChild(el('a', { href: /^https?:\/\//.test(val) ? val : '#', target: '_blank', rel: 'noopener', text: val }));
+      else fv.textContent = val || '–';
+      var slot = el('div');
+      var tools = el('div', { 'class': 'tools' }, [
+        el('button', { text: 'Править', onclick: function () { editField(c, key, name, slot); } }),
+        el('button', { text: 'Комментарий', onclick: function () { commentBox(c, key, name, slot); } })
+      ]);
+      wrap.appendChild(el('div', { 'class': 'field' }, [el('div', { 'class': 'fh' }, [el('span', { 'class': 'fn', text: name }), tools]), fv, slot]));
+    });
+    if (c.links) {
+      var lk = el('div', { 'class': 'field' }, [el('div', { 'class': 'fn', text: 'Связи' })]);
+      c.links.split(',').map(function (s) { return s.trim(); }).filter(String).forEach(function (t) {
+        var other = findByTitle(t);
+        lk.appendChild(el('span', { 'class': 'linkchip', text: t, onclick: function () { if (other) go('card', other.id); else toast('Такой карточки пока нет'); } }));
+      });
+      wrap.appendChild(lk);
+    }
+    var all = el('div');
+    wrap.appendChild(el('div', { 'class': 'field' }, [el('div', { 'class': 'fn', text: 'Комментарий к карточке целиком' }), all]));
+    commentBox(c, '', '', all, true);
+    wrap.appendChild(el('div', { style: 'display:flex;gap:8px;margin-top:18px;flex-wrap:wrap' }, [
+      el('button', { 'class': 'btn ghost small', text: 'Заполнить заново', onclick: function () {
+        toast('Claude заполняет карточку заново');
+        call('process', { id: c.id }).then(function (j) { replaceCard(j.card); if (tab === 'card') renderCard(c.id); toast('Готово'); }).catch(function (e) { toast(e.message, 5000); });
+      } }),
+      el('button', { 'class': 'btn ghost small', text: c.archived === 'да' ? 'Вернуть из архива' : 'В архив', onclick: function () {
+        call('archive', { id: c.id, value: c.archived !== 'да' }).then(function (j) { replaceCard(j.card); go('list'); });
+      } })
+    ]));
+    app.appendChild(wrap);
+  }
+
+  function editField(c, key, name, slot) {
+    slot.innerHTML = '';
+    var ta = el('textarea'); ta.value = c[key] || '';
+    slot.appendChild(el('div', { 'class': 'box' }, [ta, el('div', { style: 'display:flex;gap:8px;margin-top:8px' }, [
+      el('button', { 'class': 'btn small', text: 'Сохранить', onclick: function () {
+        var f = {}; f[key] = ta.value;
+        call('update', { id: c.id, fields: f }).then(function (j) { replaceCard(j.card); renderCard(c.id); toast('Сохранено'); }).catch(function (e) { toast(e.message, 5000); });
+      } }),
+      el('button', { 'class': 'btn ghost small', text: 'Отмена', onclick: function () { slot.innerHTML = ''; } })
+    ])]));
+  }
+
+  function commentBox(c, key, name, slot, inline) {
+    slot.innerHTML = '';
+    var ta = el('textarea', { placeholder: key ? 'Что не так с полем «' + name + '»? Можно голосом.' : 'Что поправить в карточке и что запомнить на будущее? Можно голосом.' });
+    var out = el('div');
+    var send = el('button', { 'class': 'btn green small', text: 'Отправить' });
+    send.onclick = function () {
+      if (!ta.value.trim()) return;
+      send.disabled = true; send.textContent = 'Claude думает…';
+      call('comment', { id: c.id, field: key, text: ta.value.trim() }).then(function (j) {
+        replaceCard(j.card);
+        renderCard(c.id);
+        var msg = j.reply || 'Готово';
+        if (j.rule) msg += '\nНовое правило: ' + j.rule;
+        if (j.question) msg += '\nВопрос: ' + j.question;
+        toast(msg, 7000);
+      }).catch(function (e) { send.disabled = false; send.textContent = 'Отправить'; toast(e.message, 5000); });
+    };
+    var kids = [ta, el('div', { style: 'display:flex;gap:8px;margin-top:8px' }, [send, inline ? null : el('button', { 'class': 'btn ghost small', text: 'Отмена', onclick: function () { slot.innerHTML = ''; } })]), out];
+    slot.appendChild(el('div', { 'class': inline ? '' : 'box' }, kids));
+  }
+
+  /* ---------- правила ---------- */
+  function renderRules() {
+    app.innerHTML = '';
+    app.appendChild(el('p', { 'class': 'hint', text: 'Правила, по которым Claude заполняет карточки. Новые появляются из твоих комментариев. Ненужное можно выключить.' }));
+    var list = el('div'); app.appendChild(list);
+    var sp = el('p', { 'class': 'hint' }); app.appendChild(sp);
+    call('spend').then(function (j) { sp.textContent = 'Расход на Claude: в этом месяце $' + j.spend.month + ', всего $' + j.spend.total + ' (' + j.spend.count + ' запросов).'; }).catch(function () {});
+    app.appendChild(el('button', { 'class': 'btn ghost small', text: 'Выйти на этом устройстве', onclick: function () { store('code', null); location.reload(); } }));
+    call('rules').then(function (j) { drawRules(list, j.rules); }).catch(function (e) { list.textContent = e.message; });
+  }
+  function drawRules(list, rules) {
+    list.innerHTML = '';
+    rules.slice().reverse().forEach(function (r) {
+      list.appendChild(el('div', { 'class': 'rule' + (r.active ? '' : ' off') }, [
+        el('div', { 'class': 'rt', text: r.type + ' · ' + (r.date || '').slice(0, 10) + ' · ' + r.from }),
+        el('div', { text: r.text }),
+        el('button', { 'class': 'btn ghost small', style: 'margin-top:8px', text: r.active ? 'Выключить' : 'Включить', onclick: function () {
+          call('toggleRule', { ruleId: r.id, active: !r.active }).then(function (j) { drawRules(list, j.rules); });
+        } })
+      ]));
+    });
+  }
+
+  /* ---------- запуск ---------- */
+  function start() {
+    document.getElementById('nav').style.display = '';
+    go('add');
+    loadCards().then(function () { if (tab === 'list') renderList(); }).catch(function (e) {
+      if (/код/i.test(e.message)) { store('code', null); renderLogin(e.message); } else toast('Не загрузились карточки: ' + e.message, 5000);
+    });
+  }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+  if (!API) { app.textContent = 'Не указан адрес посредника в config.js'; return; }
+  if (state.code) start(); else renderLogin();
+})();
+</script>
+</body>
+</html>
