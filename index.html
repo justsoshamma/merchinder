@@ -105,11 +105,23 @@
     var d = el('div', { 'class': 'toast', text: t }); document.body.appendChild(d);
     setTimeout(function () { d.remove(); }, ms || 3000);
   }
+  // Связь с Google иногда пропадает на несколько секунд. Чтение повторяем до 4 раз,
+  // запись не повторяем: она могла дойти, даже если ответ потерялся.
+  var READ_ONLY = { ping: 1, list: 1, thumbs: 1, photo: 1, rules: 1, spend: 1 };
   function call(action, data) {
-    var body = Object.assign({ action: action, code: state.code }, data || {});
-    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
-      .then(function (r) { return r.json(); })
-      .then(function (j) { if (!j.ok) throw new Error(j.error || 'Ошибка'); return j; });
+    var body = JSON.stringify(Object.assign({ action: action, code: state.code }, data || {}));
+    var delays = READ_ONLY[action] ? [1500, 4000, 8000] : [];
+    function attempt() {
+      return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: body })
+        .then(function (r) { return r.json(); })
+        .catch(function (e) {
+          if (delays.length) { var d = delays.shift(); return new Promise(function (res) { setTimeout(res, d); }).then(attempt); }
+          throw new Error(READ_ONLY[action]
+            ? 'нет связи с сервером Google. Обнови страницу через минуту'
+            : 'связь с сервером Google оборвалась. Обнови страницу и проверь, сохранилось ли, прежде чем повторять');
+        });
+    }
+    return attempt().then(function (j) { if (!j.ok) throw new Error(j.error || 'Ошибка'); return j; });
   }
 
   /* ---------- навигация ---------- */
