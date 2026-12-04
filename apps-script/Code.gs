@@ -244,6 +244,7 @@ function doPost(e) {
     if (a === 'spend') return json_({ok: true, spend: spendSummary_()});
     if (a === 'setThumb') return json_({ok: true, done: setThumb_(req.id, req.thumb || '')});
     if (a === 'import') return json_({ok: true, card: importCard_(req.card || {}, req.photoUrls || [], req.photos || [])});
+    if (a === 'savePriem') return json_({ok: true, priemy: savePriem_(req.priem || {})});
     if (a === 'addPhotos') return json_({ok: true, card: addPhotos_(req.id, req.photos || [])});
     if (a === 'setPhotos') return json_({ok: true, card: updateCard_(req.id, {photos: (req.photos || []).join(',')}, true)});
     return json_({ok: false, error: 'Неизвестное действие'});
@@ -301,6 +302,24 @@ function updateCard_(id, fields, any) {
 function listPriemy_() {
   var sh = sheet_('priemy'); var n = sh.getLastRow(); if (n < 2) return [];
   return sh.getRange(2, 1, n - 1, 4).getValues().map(function (r) { return {name: r[0], what: r[1], why: r[2], how: r[3]}; });
+}
+
+function savePriem_(p) {
+  var name = String(p.name || '').trim();
+  if (!name) throw new Error('У приема нет названия');
+  var sh = sheet_('priemy'); var n = sh.getLastRow();
+  var key = String(p.oldName || name).trim().toLowerCase();
+  if (n >= 2) {
+    var names = sh.getRange(2, 1, n - 1, 1).getValues();
+    for (var i = 0; i < names.length; i++) {
+      if (String(names[i][0]).trim().toLowerCase() === key) {
+        sh.getRange(i + 2, 1, 1, 4).setValues([[name, p.what || '', p.why || '', p.how || '']]);
+        return listPriemy_();
+      }
+    }
+  }
+  sh.appendRow([name, p.what || '', p.why || '', p.how || '', 'Мерчиндер, ' + Utilities.formatDate(new Date(), 'Europe/Moscow', 'd.MM.yyyy')]);
+  return listPriemy_();
 }
 
 function listRules_() {

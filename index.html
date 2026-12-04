@@ -77,8 +77,7 @@
 <nav id="nav">
   <button data-tab="add">Добавить</button>
   <button data-tab="list">Карточки</button>
-  <button data-tab="graph" disabled>Граф<br><small>скоро</small></button>
-  <button data-tab="match" disabled>Подбор<br><small>скоро</small></button>
+  <button data-tab="priemy">Приемы</button>
   <button data-tab="rules">Правила</button>
 </nav>
 <script src="config.js"></script>
@@ -126,6 +125,8 @@
     if (t === 'list') renderList();
     if (t === 'card') renderCard(arg);
     if (t === 'rules') renderRules();
+    if (t === 'priemy') renderPriemy();
+    if (t === 'priem') renderPriem(arg);
   }
 
   /* ---------- вход ---------- */
@@ -393,7 +394,12 @@
       var key = f[0], name = f[1], val = c[key] || '';
       if (!val && ['what', 'look', 'new_priemy'].indexOf(key) >= 0) return;
       var fv = el('div', { 'class': 'fv' + (key === 'comment' ? ' quote' : '') });
-      if (key === 'url' && val) fv.appendChild(el('a', { href: /^https?:\/\//.test(val) ? val : '#', target: '_blank', rel: 'noopener', text: val }));
+      if (key === 'priemy' && val) {
+        val.split(/[,;]/).map(function (s) { return s.trim(); }).filter(String).forEach(function (nm) {
+          var pr = findPriem(nm);
+          fv.appendChild(el('span', { 'class': 'linkchip', text: nm, onclick: function () { if (pr) go('priem', pr.name); else toast('Такого приема нет в справочнике'); } }));
+        });
+      } else if (key === 'url' && val) fv.appendChild(el('a', { href: /^https?:\/\//.test(val) ? val : '#', target: '_blank', rel: 'noopener', text: val }));
       else fv.textContent = val || '–';
       var slot = el('div');
       var tools = el('div', { 'class': 'tools' }, [
@@ -471,6 +477,80 @@
     };
     var kids = [ta, el('div', { style: 'display:flex;gap:8px;margin-top:8px' }, [send, inline ? null : el('button', { 'class': 'btn ghost small', text: 'Отмена', onclick: function () { slot.innerHTML = ''; } })]), out];
     slot.appendChild(el('div', { 'class': inline ? '' : 'box' }, kids));
+  }
+
+  /* ---------- справочник приемов ---------- */
+  function norm(s) { return String(s || '').toLowerCase().replace(/\(.*?\)/g, '').replace(/\s+/g, ' ').trim(); }
+  function findPriem(name) {
+    var n = norm(name);
+    for (var i = 0; i < state.priemy.length; i++) {
+      var p = norm(state.priemy[i].name);
+      if (p === n || p.indexOf(n) === 0 || n.indexOf(p) === 0 || p.split(' / ')[0] === n) return state.priemy[i];
+    }
+    return null;
+  }
+  function cardsWithPriem(p) {
+    var key = norm(p.name).split(' / ')[0];
+    return state.cards.filter(function (c) { return c.archived !== 'да' && norm(c.priemy).indexOf(key) >= 0; });
+  }
+  function renderPriemy() {
+    app.innerHTML = '';
+    app.appendChild(el('p', { 'class': 'hint', text: 'Справочник приемов. Описания – из твоего гайда по японскому мерчу. Нажми на прием, чтобы прочитать, поправить или посмотреть карточки с ним.' }));
+    app.appendChild(el('button', { 'class': 'btn green small', text: '+ Новый прием', onclick: function () { go('priem', ''); } }));
+    var cand = {};
+    state.cards.forEach(function (c) {
+      if (c.archived === 'да') return;
+      String(c.new_priemy || '').split(/[,;]/).map(function (s) { return s.trim(); }).filter(String).forEach(function (nm) { if (!findPriem(nm)) cand[nm] = (cand[nm] || 0) + 1; });
+    });
+    var names = Object.keys(cand);
+    if (names.length) {
+      var box = el('div', { 'class': 'box' }, [el('div', { 'class': 'fn', text: 'Новые приемы из карточек – добавить в справочник?' })]);
+      names.forEach(function (nm) { box.appendChild(el('span', { 'class': 'linkchip', text: nm + ' +', onclick: function () { go('priem', '__new__' + nm); } })); });
+      app.appendChild(box);
+    }
+    var list = el('div', { style: 'margin-top:14px' });
+    state.priemy.forEach(function (p) {
+      var n = cardsWithPriem(p).length;
+      list.appendChild(el('div', { 'class': 'rule', style: 'cursor:pointer', onclick: function () { go('priem', p.name); } }, [
+        el('div', { style: 'font-weight:600', text: p.name }),
+        el('div', { 'class': 'hint', text: (p.what || '').slice(0, 140) + ((p.what || '').length > 140 ? '…' : '') }),
+        el('div', { 'class': 'rt', style: 'margin-top:6px', text: 'Карточек: ' + n })
+      ]));
+    });
+    app.appendChild(list);
+  }
+  function renderPriem(name) {
+    app.innerHTML = '';
+    var isNew = !name || name.indexOf('__new__') === 0;
+    var p = isNew ? { name: name ? name.slice(7) : '', what: '', why: '', how: '' } : findPriem(name);
+    if (!p) { go('priemy'); return; }
+    var wrap = el('div', { 'class': 'card' });
+    wrap.appendChild(el('button', { 'class': 'btn ghost small', text: '← Приемы', onclick: function () { go('priemy'); } }));
+    var nameI = el('input', { type: 'text', value: p.name, placeholder: 'Название приема' });
+    var what = el('textarea', { placeholder: 'Что это значит' }); what.value = p.what || '';
+    var why = el('textarea', { placeholder: 'Почему работает' }); why.value = p.why || '';
+    var how = el('textarea', { placeholder: 'Как применить' }); how.value = p.how || '';
+    wrap.appendChild(el('label', { text: 'Название' })); wrap.appendChild(nameI);
+    wrap.appendChild(el('label', { text: 'Что это значит' })); wrap.appendChild(what);
+    wrap.appendChild(el('label', { text: 'Почему работает' })); wrap.appendChild(why);
+    wrap.appendChild(el('label', { text: 'Как применить' })); wrap.appendChild(how);
+    wrap.appendChild(el('div', { 'class': 'hint', text: 'Можно надиктовать: кнопка микрофона на клавиатуре.' }));
+    var save = el('button', { 'class': 'btn green wide', text: 'Сохранить' });
+    save.onclick = function () {
+      if (!nameI.value.trim()) { toast('Нужно название'); return; }
+      save.disabled = true;
+      call('savePriem', { priem: { oldName: isNew ? '' : p.name, name: nameI.value.trim(), what: what.value, why: why.value, how: how.value } })
+        .then(function (j) { state.priemy = j.priemy; toast('Сохранено'); go('priem', nameI.value.trim()); })
+        .catch(function (e) { save.disabled = false; toast(e.message, 5000); });
+    };
+    wrap.appendChild(save);
+    if (!isNew) {
+      var cards = cardsWithPriem(p);
+      var cl = el('div', { 'class': 'field' }, [el('div', { 'class': 'fn', text: 'Карточки с этим приемом: ' + cards.length })]);
+      cards.forEach(function (c) { cl.appendChild(el('span', { 'class': 'linkchip', text: c.title, onclick: function () { go('card', c.id); } })); });
+      wrap.appendChild(cl);
+    }
+    app.appendChild(wrap);
   }
 
   /* ---------- правила ---------- */
