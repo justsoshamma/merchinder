@@ -186,8 +186,7 @@
         state.photos = [];
         state.cards.unshift(j.card);
         toast('Сохранено. Claude заполняет карточку');
-        call('process', { id: j.card.id }).then(function (p) { replaceCard(p.card); if (tab === 'list') renderList(); if (tab === 'card') renderCard(p.card.id); toast('Карточка «' + p.card.title + '» готова'); })
-          .catch(function (e) { toast('Ошибка разбора: ' + e.message, 5000); });
+        processCard(j.card.id);
         go('list');
       }).catch(function (e) { save.disabled = false; save.textContent = 'Сохранить'; toast('Не сохранилось: ' + e.message, 5000); });
     };
@@ -219,6 +218,26 @@
         resolve({ full: full.split(',')[1], thumb: thumb, thumbUrl: thumb });
       };
       img.onerror = reject; img.src = u;
+    });
+  }
+
+  /* ---------- разбор ---------- */
+  var processing = {};
+  function processCard(id, silent) {
+    if (processing[id]) return; processing[id] = true;
+    call('process', { id: id }).then(function (p) {
+      replaceCard(p.card);
+      return call('thumbs', { ids: [id] }).then(function (t) { Object.keys(t.thumbs).forEach(function (k) { state.thumbs[k] = t.thumbs[k]; }); return p; });
+    }).then(function (p) {
+      delete processing[id];
+      if (tab === 'list') renderList(); if (tab === 'card') renderCard(p.card.id);
+      if (!silent) toast(p.card.status === 'готово' ? 'Карточка «' + p.card.title + '» готова' : 'Не получилось заполнить карточку: ' + p.card.status, 5000);
+    }).catch(function (e) { delete processing[id]; if (!silent) toast('Ошибка разбора: ' + e.message, 5000); });
+  }
+  function processStale() {
+    var now = Date.now();
+    state.cards.forEach(function (c) {
+      if (c.status === 'разбирается' && now - new Date(c.created).getTime() > 2 * 60 * 1000) processCard(c.id, true);
     });
   }
 
@@ -331,7 +350,7 @@
     wrap.appendChild(el('div', { style: 'display:flex;gap:8px;margin-top:18px;flex-wrap:wrap' }, [
       el('button', { 'class': 'btn ghost small', text: 'Заполнить заново', onclick: function () {
         toast('Claude заполняет карточку заново');
-        call('process', { id: c.id }).then(function (j) { replaceCard(j.card); if (tab === 'card') renderCard(c.id); toast('Готово'); }).catch(function (e) { toast(e.message, 5000); });
+        processCard(c.id);
       } }),
       el('button', { 'class': 'btn ghost small', text: c.archived === 'да' ? 'Вернуть из архива' : 'В архив', onclick: function () {
         call('archive', { id: c.id, value: c.archived !== 'да' }).then(function (j) { replaceCard(j.card); go('list'); });
@@ -400,7 +419,7 @@
   function start() {
     document.getElementById('nav').style.display = '';
     go('add');
-    loadCards().then(function () { if (tab === 'list') renderList(); }).catch(function (e) {
+    loadCards().then(function () { if (tab === 'list') renderList(); processStale(); }).catch(function (e) {
       if (/код/i.test(e.message)) { store('code', null); renderLogin(e.message); } else toast('Не загрузились карточки: ' + e.message, 5000);
     });
   }

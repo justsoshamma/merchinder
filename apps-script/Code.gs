@@ -360,6 +360,57 @@ function addCard_(req) {
   return getCard_(id);
 }
 
+
+/* ---------- Pinterest ---------- */
+
+function decodeHtml_(s) {
+  return String(s || '').replace(/&#(\d+);/g, function (m, n) { return String.fromCharCode(Number(n)); })
+    .replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'");
+}
+
+function pinId_(url) {
+  var m = String(url).match(/pinterest\.[a-z.]+\/pin\/(?:[^\/]*--)?(\d+)/i);
+  if (m) return m[1];
+  if (/pin\.it\//i.test(url)) {
+    try {
+      var r = UrlFetchApp.fetch(url, {followRedirects: false, muteHttpExceptions: true});
+      var loc = r.getHeaders()['Location'] || r.getHeaders()['location'] || '';
+      var m2 = String(loc).match(/\/pin\/(?:[^\/]*--)?(\d+)/);
+      if (m2) return m2[1];
+    } catch (e) {}
+  }
+  return '';
+}
+
+function pinterestInfo_(url) {
+  var id = pinId_(url);
+  if (!id) return null;
+  var r = UrlFetchApp.fetch('https://widgets.pinterest.com/v3/pidgets/pins/info/?pin_ids=' + id, {muteHttpExceptions: true});
+  if (r.getResponseCode() !== 200) return null;
+  var p = (JSON.parse(r.getContentText()).data || [])[0];
+  if (!p) return null;
+  var imgs = p.images || {};
+  return {
+    id: id, title: decodeHtml_(p.title || ''), description: decodeHtml_(p.description || ''),
+    board: p.board && p.board.name || '', link: p.link || '',
+    big: (imgs['564x'] || imgs['237x'] || imgs['236x'] || {}).url || '',
+    small: (imgs['236x'] || imgs['237x'] || {}).url || ''
+  };
+}
+
+function attachPinterest_(c, info) {
+  var props = PropertiesService.getScriptProperties();
+  if (info.big && !c.photos) {
+    var blob = UrlFetchApp.fetch(info.big).getBlob().setName(c.id + '-pinterest.jpg');
+    c.photos = DriveApp.getFolderById(props.getProperty('PHOTOS_ID')).createFile(blob).getId();
+  }
+  if (info.small && !Object.keys(getThumbs_([c.id])).length) {
+    var b = UrlFetchApp.fetch(info.small).getBlob();
+    var data = 'data:image/jpeg;base64,' + Utilities.base64Encode(b.getBytes());
+    if (data.length < 49000) sheet_('thumbs').appendRow([c.id, data]);
+  }
+}
+
 /* ---------- Claude ---------- */
 
 function callClaude_(model, system, content, action, maxTokens) {
@@ -446,13 +497,18 @@ function processCard_(id) {
       'source_note – откуда запись и открылась ли ссылка, одной строкой.',
       'Перед ответом перепроверь каждый факт и каждую догадку.'
     ].join('\n');
+    var pin = null;
+    if (c.url && /pinterest\.|pin\.it\//i.test(c.url)) {
+      try { pin = pinterestInfo_(c.url); if (pin) attachPinterest_(c, pin); } catch (e) { pin = null; }
+    }
     var content = [];
     String(c.photos || '').split(',').filter(String).slice(0, 4).forEach(function (fid) {
       var blob = DriveApp.getFileById(fid).getBlob();
       content.push({type: 'image', source: {type: 'base64', media_type: blob.getContentType() || 'image/jpeg', data: Utilities.base64Encode(blob.getBytes())}});
     });
     var userText = 'Комментарий Даши (надиктован): ' + (c.comment_raw || '(нет)') + '\nСсылка: ' + (c.url || '(нет)');
-    if (c.url) userText += '\nЧто удалось прочитать по ссылке:\n' + fetchLink_(c.url);
+    if (pin) userText += '\nЭто пин Pinterest. Фото пина приложено. Название пина: ' + (pin.title || '(нет)') + '\nОписание пина: ' + (pin.description || '(нет)') + '\nДоска Даши: ' + (pin.board || '(нет)') + '\nПервоисточник пина: ' + (pin.link || '(нет)');
+    else if (c.url) userText += '\nЧто удалось прочитать по ссылке:\n' + fetchLink_(c.url);
     if (!content.length) userText += '\nФото нет.';
     content.push({type: 'text', text: userText});
     var out = parseJson_(callClaude_(MODEL_CARD, system, content, 'карточка ' + id, 3000));
