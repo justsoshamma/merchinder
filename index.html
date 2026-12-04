@@ -195,7 +195,7 @@
       el('div', { 'class': 'pick' }, [picker('Снять', true), picker('Из галереи', false)]),
       preview,
       el('label', { text: 'Ссылка' }), url,
-      el('div', { 'class': 'hint', text: 'Instagram и Pinterest часто не открываются для Claude – лучше приложи скриншот.' }),
+      el('div', { 'class': 'hint', text: 'Для Instagram приложи скриншот поста и вставь ссылку: Мерчиндер сам вырежет фото со скрина и прочитает подпись. Для Pinterest хватит ссылки.' }),
       el('label', { text: 'Комментарий' }), comment,
       save
     ]));
@@ -226,6 +226,8 @@
   function processCard(id, silent) {
     if (processing[id]) return; processing[id] = true;
     call('process', { id: id }).then(function (p) {
+      return applyCrops(p.card).then(function (card) { p.card = card; return p; });
+    }).then(function (p) {
       replaceCard(p.card);
       return call('thumbs', { ids: [id] }).then(function (t) { Object.keys(t.thumbs).forEach(function (k) { state.thumbs[k] = t.thumbs[k]; }); return p; });
     }).then(function (p) {
@@ -259,6 +261,44 @@
         return call('setThumb', { id: c.id, thumb: thumb });
       }).catch(function () {}).then(next);
     })();
+  }
+  // Скриншот поста: вырезать саму картинку и поставить ее первым фото, скриншот оставить вторым
+  function applyCrops(card) {
+    var crops = card._crop || [];
+    var ids = String(card.photos || '').split(',').filter(String);
+    if (!crops.length || !ids.length) return Promise.resolve(card);
+    return Promise.all(crops.map(function (r) {
+      var fid = ids[r.photo] || ids[0];
+      return call('photo', { fileId: fid }).then(function (j) {
+        return new Promise(function (resolve) {
+          var img = new Image();
+          img.onload = function () {
+            var sx = Math.max(0, r.x) * img.width, sy = Math.max(0, r.y) * img.height;
+            var sw = Math.min(1 - Math.max(0, r.x), r.w) * img.width, sh = Math.min(1 - Math.max(0, r.y), r.h) * img.height;
+            var s = Math.min(1, 1600 / Math.max(sw, sh));
+            var cv = document.createElement('canvas'); cv.width = Math.round(sw * s); cv.height = Math.round(sh * s);
+            cv.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+            var t = document.createElement('canvas'); var ts = Math.min(1, 360 / Math.max(cv.width, cv.height));
+            t.width = Math.round(cv.width * ts); t.height = Math.round(cv.height * ts); t.getContext('2d').drawImage(cv, 0, 0, t.width, t.height);
+            resolve({ full: cv.toDataURL('image/jpeg', 0.85).split(',')[1], thumb: t.toDataURL('image/jpeg', 0.6) });
+          };
+          img.onerror = function () { resolve(null); };
+          img.src = 'data:image/jpeg;base64,' + j.data;
+        });
+      });
+    })).then(function (parts) {
+      parts = parts.filter(Boolean);
+      if (!parts.length) return card;
+      return call('addPhotos', { id: card.id, photos: parts.map(function (p) { return { mime: 'image/jpeg', data: p.full }; }) }).then(function (j) {
+        var all = String(j.card.photos).split(',').filter(String);
+        var cropped = all.slice(ids.length);
+        return call('setPhotos', { id: card.id, photos: cropped.concat(ids) }).then(function (k) {
+          state.thumbs[card.id] = parts[0].thumb;
+          call('setThumb', { id: card.id, thumb: parts[0].thumb });
+          return k.card;
+        });
+      });
+    }).catch(function () { return card; });
   }
   function processStale() {
     var now = Date.now();
