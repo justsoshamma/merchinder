@@ -398,7 +398,7 @@ function importCard_(fields, photoUrls) {
 
 function newId_() {
   var d = Utilities.formatDate(new Date(), 'Europe/Moscow', 'yyMMdd-HHmmss');
-  return 'm' + d + '-' + Math.floor(Math.random() * 90 + 10);
+  return 'm' + d + '-' + Utilities.getUuid().replace(/-/g, '').slice(0, 6);
 }
 
 function addCard_(req) {
