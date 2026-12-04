@@ -373,7 +373,22 @@
     var all = el('div');
     wrap.appendChild(el('div', { 'class': 'field' }, [el('div', { 'class': 'fn', text: 'Комментарий к карточке целиком' }), all]));
     commentBox(c, '', '', all, true);
+    var addInput = el('input', { type: 'file', accept: 'image/*', multiple: '' });
+    addInput.style.display = 'none';
+    addInput.onchange = function () {
+      var files = Array.prototype.slice.call(addInput.files || []);
+      if (!files.length) return;
+      toast('Загружаю фото…');
+      Promise.all(files.map(prepPhoto)).then(function (ps) {
+        return call('addPhotos', { id: c.id, photos: ps.map(function (p) { return { mime: 'image/jpeg', data: p.full }; }) }).then(function (j) {
+          replaceCard(j.card);
+          if (!state.thumbs[c.id] && ps[0]) { state.thumbs[c.id] = ps[0].thumb; call('setThumb', { id: c.id, thumb: ps[0].thumb }); }
+          renderCard(c.id); toast('Фото добавлено');
+        });
+      }).catch(function (e) { toast('Не загрузилось: ' + e.message, 5000); });
+    };
     wrap.appendChild(el('div', { style: 'display:flex;gap:8px;margin-top:18px;flex-wrap:wrap' }, [
+      el('label', { 'class': 'btn ghost small' }, ['Добавить фото', addInput]),
       el('button', { 'class': 'btn ghost small', text: 'Заполнить заново', onclick: function () {
         toast('Claude заполняет карточку заново');
         processCard(c.id);
