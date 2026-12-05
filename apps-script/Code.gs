@@ -257,6 +257,7 @@ function doPost(e) {
     if (a === 'brands') return json_({ok: true, brands: listBrands_(), categories: BRAND_CATEGORIES, statuses: BRAND_STATUSES});
     if (a === 'saveBrand') return json_({ok: true, brand: saveBrand_(req.brand || {})});
     if (a === 'importBrands') return json_({ok: true, added: importBrands_(req.brands || [])});
+    if (a === 'match') return json_(Object.assign({ok: true}, match_(String(req.query || ''))));
     if (a === 'setPhotos') return json_({ok: true, card: updateCard_(req.id, {photos: (req.photos || []).join(',')}, true)});
     return json_({ok: false, error: 'Неизвестное действие'});
   } catch (err) {
@@ -725,6 +726,132 @@ function commentCard_(id, field, text) {
   if (out.scope === 'общее' && out.rule) ruleId = addRule_(out.rule_type || 'Правила разбора', out.rule, 'комментарий к ' + c.title);
   sheet_('comments').appendRow([new Date(), c.title + ' (' + id + ')', fieldName || 'вся карточка', text, changed.join(', '), ruleId ? (out.rule_type + ': ' + out.rule) : (out.scope || ''), out.reply || '']);
   return {card: c, reply: out.reply || '', scope: out.scope || '', rule: out.rule || '', ruleId: ruleId, question: out.question || ''};
+}
+
+/* ---------- подбор ---------- */
+
+function stem_(w) {
+  w = String(w).toLowerCase().replace(/\u0451/g, 'е');
+  if (w.length <= 4) return w;
+  return w.slice(0, Math.max(4, Math.min(w.length - 2, 7)));
+}
+
+function stems_(text) {
+  var set = {};
+  String(text || '').toLowerCase().replace(/\u0451/g, 'е').split(/[^a-zа-я0-9]+/).forEach(function (w) { if (w.length >= 3) set[stem_(w)] = true; });
+  return set;
+}
+
+var STOP_ = stems_('для что это как или и в на с по из к от до все нужно надо хочу чтобы который которые такой такие очень что-то какой-то');
+
+function terms_(list) {
+  var out = {};
+  list.forEach(function (t) { Object.keys(stems_(t)).forEach(function (s) { if (!STOP_[s]) out[s] = true; }); });
+  return Object.keys(out);
+}
+
+// Разбор запроса: Claude превращает его в слова для поиска по банку.
+function expandQuery_(query, priemy) {
+  var system = [
+    'Ты помогаешь искать по банку идей мерча. Банк – карточки на русском: предметы, приемы, механики, материалы, кейсы.',
+    'По запросу Даши верни только JSON:',
+    'words – 25–40 русских слов и коротких сочетаний для поиска: предметы, материалы, задачи, аудитория, поводы, ощущения, эффекты, синонимы. Без общих слов;',
+    'priemy – названия приемов из списка ниже, которые подходят к запросу, точными названиями (до 6);',
+    'Список приемов: ' + priemy.map(function (p) { return p.name; }).join('; ')
+  ].join('\n');
+  var out = parseJson_(callClaude_(MODEL_CARD, system, [{type: 'text', text: query}], 'подбор, разбор запроса', 800));
+  return {words: Array.isArray(out.words) ? out.words : [], priemy: Array.isArray(out.priemy) ? out.priemy : []};
+}
+
+function scoreText_(fields, terms) {
+  var score = 0;
+  terms.forEach(function (t) {
+    var best = 0;
+    fields.forEach(function (f) { if (f[0][t] && f[1] > best) best = f[1]; });
+    score += best;
+  });
+  return score;
+}
+
+function cut_(s, n) { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; }
+
+function match_(query) {
+  query = query.trim();
+  if (!query) throw new Error('Пустой запрос');
+  var priemy = listPriemy_();
+  var exp = {words: [], priemy: []};
+  try { exp = expandQuery_(query, priemy); } catch (e) {}
+  var terms = terms_([query].concat(exp.words));
+  var expPriemy = exp.priemy.map(function (n) { return String(n).toLowerCase().split(' / ')[0].trim(); }).filter(String);
+
+  var cards = listCards_().filter(function (c) { return c.archived !== 'да' && c.title; });
+  var scored = cards.map(function (c) {
+    var fields = [
+      [stems_(c.title), 3],
+      [stems_([c.tasks, c.audience, c.effect, c.where].join(' ')), 2],
+      [stems_([c.what, c.comment, c.look, c.apply, c.mechanics, c.materials, c.senses, c.kind].join(' ')), 1]
+    ];
+    var pr = String(c.priemy || '').toLowerCase();
+    var pHits = expPriemy.filter(function (p) { return pr.indexOf(p) >= 0; }).length;
+    return {c: c, s: scoreText_(fields, terms) + 2 * pHits, p: pHits};
+  });
+  scored.sort(function (a, b) { return b.s - a.s; });
+  var chosen = {}, pick = [];
+  function take(x) { if (!chosen[x.c.id]) { chosen[x.c.id] = true; pick.push(x.c); } }
+  scored.filter(function (x) { return x.s > 0; }).slice(0, 110).forEach(take);
+  scored.filter(function (x) { return x.p > 0 && !chosen[x.c.id]; }).slice(0, 30).forEach(take);
+  // немного карточек без совпадений по словам – для неожиданных ходов
+  var rest = scored.filter(function (x) { return !chosen[x.c.id] && x.c.status === 'готово'; });
+  for (var i = 0; i < 20 && rest.length; i++) take(rest.splice(Math.floor(Math.random() * rest.length), 1)[0]);
+  var byId = {}; pick.forEach(function (c) { byId[c.id] = c; });
+
+  var brands = listBrands_().map(function (b) {
+    return {b: b, s: scoreText_([[stems_(b.name + ' ' + b.category), 2], [stems_(b.what + ' ' + b.notes), 1]], terms)};
+  }).filter(function (x) { return x.s > 0; }).sort(function (a, b) { return b.s - a.s; }).slice(0, 40).map(function (x) { return x.b; });
+  var brandById = {}; brands.forEach(function (b) { brandById[b.id] = b; });
+
+  var system = [
+    'Ты подбираешь идеи из банка идей Даши Павлюк. Даша ведет бюро аутентичного мерча «Кто это сделал?» и придумывает предметы для клиентов.',
+    'По запросу Даши выбери карточки из списка кандидатов и разложи их на три группы:',
+    'direct – прямые попадания: прямо отвечают на запрос (до 6);',
+    'adjacent – смежные варианты: про соседнюю задачу, аудиторию или формат, но их можно приспособить (до 6);',
+    'unexpected – неожиданные ходы: другой предмет или прием, который неочевидно, но по делу решает задачу (до 4).',
+    'Одна карточка – только в одной группе. Лучше меньше, чем натянуто: пустая группа лучше слабого варианта.',
+    'outside – ровно один вариант не из банка, из твоих знаний: предмет или ход, которого нет среди кандидатов. Если не уверен в фактах – так и пиши.',
+    'brands – до 5 брендов из списка брендов, которые подходят к запросу: их можно позвать в коллаборацию или у них заказать. Если подходящих нет – пустой массив.',
+    'У каждого варианта why – одна строка: почему он подходит именно к этому запросу. Конкретно, без общих слов.',
+    'Пиши по-русски, простым языком, слова в прямом значении (предметы не живут), только «е», тире только среднее «–».',
+    '',
+    'Правила и заметки Даши:',
+    rulesText_(),
+    '',
+    'Словарь приемов Даши:',
+    priemyText_(),
+    '',
+    'Верни только JSON: {"direct":[{"id":"…","why":"…"}],"adjacent":[…],"unexpected":[…],"outside":[{"title":"…","why":"…"}],"brands":[{"id":"…","why":"…"}]}. id – точно из списков.'
+  ].join('\n');
+  var lines = pick.map(function (c) {
+    return [c.id, c.kind, c.title, 'задачи: ' + cut_(c.tasks, 120), 'для кого: ' + cut_(c.audience, 100), 'эффект: ' + cut_(c.effect, 100), 'приемы: ' + cut_(c.priemy, 120), cut_(c.what || c.comment, 180)].join(' | ');
+  });
+  var blines = brands.map(function (b) { return [b.id, b.name, b.category, b.city, cut_(b.what, 160)].join(' | '); });
+  var user = 'Запрос Даши: ' + query + '\n\nКандидаты из банка (id | вид | название | …):\n' + lines.join('\n') + '\n\nБренды (id | название | категория | город | что делают):\n' + (blines.join('\n') || '(нет подходящих)');
+  var out = parseJson_(callClaude_(MODEL_MATCH, system, [{type: 'text', text: user}], 'подбор: ' + cut_(query, 80), 3000));
+
+  var used = {};
+  function group(arr) {
+    return (Array.isArray(arr) ? arr : []).filter(function (x) { return x && byId[x.id] && !used[x.id] && (used[x.id] = true); })
+      .map(function (x) { var c = byId[x.id]; return {id: c.id, title: c.title, kind: c.kind, why: String(x.why || '')}; });
+  }
+  return {
+    query: query,
+    direct: group(out.direct),
+    adjacent: group(out.adjacent),
+    unexpected: group(out.unexpected),
+    outside: (Array.isArray(out.outside) ? out.outside : []).slice(0, 2).map(function (x) { return {title: String(x.title || ''), why: String(x.why || '')}; }),
+    brands: (Array.isArray(out.brands) ? out.brands : []).filter(function (x) { return x && brandById[x.id]; })
+      .map(function (x) { var b = brandById[x.id]; return {id: b.id, name: b.name, category: b.category, city: b.city, why: String(x.why || '')}; }),
+    candidates: pick.length
+  };
 }
 
 /* ---------- расход ---------- */

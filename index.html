@@ -77,6 +77,7 @@
 <nav id="nav">
   <button data-tab="add">Добавить</button>
   <button data-tab="list">Карточки</button>
+  <button data-tab="match">Подбор</button>
   <button data-tab="brands">Бренды</button>
   <button data-tab="priemy">Приемы</button>
   <button data-tab="rules">Правила</button>
@@ -190,7 +191,9 @@
   document.getElementById('nav').addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b || b.disabled) return; go(b.getAttribute('data-tab'));
   });
+  var lastTab = 'list';
   function go(t, arg) {
+    if (t !== 'card') lastTab = t;
     tab = t;
     Array.prototype.forEach.call(document.querySelectorAll('nav button'), function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === t); });
     window.scrollTo(0, 0);
@@ -202,6 +205,7 @@
     if (t === 'priem') renderPriem(arg);
     if (t === 'brands') renderBrands();
     if (t === 'brand') renderBrand(arg);
+    if (t === 'match') renderMatch();
   }
 
   /* ---------- вход ---------- */
@@ -488,7 +492,8 @@
     var c = findCard(id); if (!c) { go('list'); return; }
     app.innerHTML = '';
     var wrap = el('div', { 'class': 'card' });
-    wrap.appendChild(el('button', { 'class': 'btn ghost small', text: '← Карточки', onclick: function () { go('list'); } }));
+    var back = lastTab === 'match' ? ['match', '← Подбор'] : ['list', '← Карточки'];
+    wrap.appendChild(el('button', { 'class': 'btn ghost small', text: back[1], onclick: function () { go(back[0]); } }));
     wrap.appendChild(el('h2', { text: c.title || 'Без названия' }));
     wrap.appendChild(el('div', { 'class': 'meta' }, [(c.kind || '') + ' · ' + (c.created || '').slice(0, 10) + ' ', statusBadge(c)]));
     if (c.status && c.status.indexOf('ошибка') === 0) wrap.appendChild(el('div', { 'class': 'reply', text: c.status }));
@@ -884,6 +889,77 @@
     draw();
     f.appendChild(brandPicker(function (b) { var ids = cardIds(b); if (ids.indexOf(c.id) < 0) { ids.push(c.id); setCards(b, ids, draw); } }));
     wrap.appendChild(f);
+  }
+
+  /* ---------- подбор ---------- */
+  var match = { q: '', busy: false, res: null, err: '' };
+  function renderMatch() {
+    app.innerHTML = '';
+    app.appendChild(el('p', { 'class': 'hint', text: 'Опиши задачу словами: для кого, зачем, какое настроение. Claude подберет идеи из банка и бренды. Один подбор стоит несколько центов, это видно в расходе.' }));
+    var ta = el('textarea', { placeholder: 'Например: сеньор-разработчики, HR, что-то вдохновляющее', style: 'min-height:80px' });
+    ta.value = match.q;
+    ta.oninput = function () { match.q = ta.value; };
+    var btn = el('button', { 'class': 'btn wide', text: match.busy ? 'Подбираю…' : 'Подобрать' });
+    btn.disabled = match.busy;
+    var out = el('div', { style: 'margin-top:18px' });
+    btn.onclick = function () {
+      var q = ta.value.trim(); if (!q) { toast('Напиши запрос'); return; }
+      match.q = q; match.busy = true; match.err = ''; match.res = null;
+      btn.disabled = true; btn.textContent = 'Подбираю…';
+      out.innerHTML = ''; out.appendChild(el('div', { 'class': 'empty', text: 'Claude читает банк. Это займет до минуты.' }));
+      call('match', { query: q }).then(function (j) { match.res = j; }).catch(function (e) {
+        match.err = /Неизвестное действие/.test(e.message) ? 'Подбор заработает после обновления посредника в Apps Script (новая версия развертывания).' : e.message;
+      }).then(function () { match.busy = false; if (tab === 'match') renderMatch(); });
+    };
+    app.appendChild(ta); app.appendChild(btn); app.appendChild(out);
+    if (match.busy) { out.appendChild(el('div', { 'class': 'empty', text: 'Claude читает банк. Это займет до минуты.' })); return; }
+    if (match.err) { out.appendChild(el('div', { 'class': 'reply', text: match.err })); return; }
+    if (match.res) drawMatch(out, match.res);
+  }
+  function matchGroup(out, title, hint, items) {
+    out.appendChild(el('div', { 'class': 'fn', style: 'margin-top:18px', text: title }));
+    out.appendChild(el('div', { 'class': 'hint', style: 'margin:2px 0 8px', text: hint }));
+    if (!items.length) { out.appendChild(el('div', { 'class': 'hint', text: 'Ничего подходящего.' })); return; }
+    items.forEach(function (x) {
+      var c = findCard(x.id);
+      var ph = el('div', { style: 'width:64px;height:64px;flex:none;border-radius:8px;background:#f0f0ec center/cover no-repeat' });
+      if (state.thumbs[x.id]) ph.style.backgroundImage = 'url(' + state.thumbs[x.id] + ')';
+      out.appendChild(el('div', { 'class': 'rule', style: 'cursor:pointer;display:flex;gap:12px;align-items:flex-start', onclick: function () { if (c) go('card', x.id); else toast('Карточка еще не загрузилась'); } }, [
+        ph,
+        el('div', {}, [
+          el('div', { style: 'font-weight:600', text: (c && c.title) || x.title }),
+          el('div', { 'class': 'rt', text: (c && c.kind) || x.kind || '' }),
+          el('div', { style: 'font-size:14px;margin-top:2px', text: x.why })
+        ])
+      ]));
+    });
+  }
+  function drawMatch(out, r) {
+    matchGroup(out, 'Прямые попадания', 'Прямо отвечают на запрос.', r.direct || []);
+    matchGroup(out, 'Смежные варианты', 'Про соседнюю задачу или аудиторию, можно приспособить.', r.adjacent || []);
+    matchGroup(out, 'Неожиданные ходы', 'Неочевидно, но по делу.', r.unexpected || []);
+    if ((r.outside || []).length) {
+      out.appendChild(el('div', { 'class': 'fn', style: 'margin-top:18px', text: 'Не из банка' }));
+      out.appendChild(el('div', { 'class': 'hint', style: 'margin:2px 0 8px', text: 'Этого нет в карточках, Claude предлагает из своих знаний.' }));
+      r.outside.forEach(function (x) {
+        out.appendChild(el('div', { 'class': 'rule', style: 'border-style:dashed' }, [
+          el('span', { 'class': 'badge wait', text: 'не из банка' }),
+          el('div', { style: 'font-weight:600;margin-top:6px', text: x.title }),
+          el('div', { style: 'font-size:14px;margin-top:2px', text: x.why })
+        ]));
+      });
+    }
+    out.appendChild(el('div', { 'class': 'fn', style: 'margin-top:18px', text: 'Бренды' }));
+    out.appendChild(el('div', { 'class': 'hint', style: 'margin:2px 0 8px', text: 'Из листа «Бренды»: позвать в коллаборацию или заказать.' }));
+    if (!(r.brands || []).length) out.appendChild(el('div', { 'class': 'hint', text: 'Подходящих брендов не нашлось.' }));
+    (r.brands || []).forEach(function (b) {
+      out.appendChild(el('div', { 'class': 'rule', style: 'cursor:pointer', onclick: function () { if (findBrand(b.id)) go('brand', b.id); else toast('Бренды еще загружаются'); } }, [
+        el('div', { style: 'font-weight:600', text: b.name }),
+        el('div', { 'class': 'rt', text: [b.category, b.city].filter(String).join(' · ') }),
+        el('div', { style: 'font-size:14px;margin-top:2px', text: b.why })
+      ]));
+    });
+    out.appendChild(el('div', { 'class': 'hint', style: 'margin-top:14px', text: 'Claude смотрел ' + (r.candidates || 0) + ' карточек из банка, отобранных по словам запроса.' }));
   }
 
   /* ---------- запуск ---------- */
