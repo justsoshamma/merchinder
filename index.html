@@ -726,9 +726,10 @@
     var box = el('div');
     app.appendChild(el('button', { 'class': 'btn green small', text: '+ Новый бренд', onclick: function () { go('brand', '') ; } }));
     app.appendChild(box);
-    if (!brands.loaded) box.appendChild(el('div', { 'class': 'empty', text: 'Загружаю бренды…' }));
     drawBrandsNow = function () { if (tab === 'brands') drawBrands(box); };
-    loadBrands().then(drawBrandsNow).catch(function (e) {
+    if (brands.loaded && brands.list.length) drawBrandsNow(); else box.appendChild(el('div', { 'class': 'empty', text: 'Загружаю бренды…' }));
+    var before = JSON.stringify(brands.list.map(function (b) { return b.id + b.status + b.cards; }));
+    loadBrands(true).then(function () { if (JSON.stringify(brands.list.map(function (b) { return b.id + b.status + b.cards; })) !== before || !box.querySelector('select')) drawBrandsNow(); }).catch(function (e) {
       box.innerHTML = '';
       box.appendChild(el('div', { 'class': 'empty', text: /Неизвестное действие/.test(e.message) ? 'Раздел заработает после обновления посредника в Apps Script (новая версия развертывания).' : 'Не загрузились бренды: ' + e.message }));
     });
