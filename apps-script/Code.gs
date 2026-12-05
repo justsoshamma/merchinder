@@ -21,6 +21,13 @@ var FIELDS = [
   ['photos', 'Фото'], ['archived', 'В архиве']
 ];
 var EDITABLE = ['kind','title','what','comment','look','apply','tasks','audience','where','senses','effect','priemy','new_priemy','mechanics','lifetime','materials','feasibility','links','url','source_note'];
+var BRAND_FIELDS = [
+  ['id', 'id'], ['created', 'Создано'], ['name', 'Название'], ['category', 'Категория'], ['city', 'Город'],
+  ['what', 'Что делают'], ['site', 'Сайт'], ['socials', 'Соцсети'], ['contact', 'Контакт'],
+  ['status', 'Статус для бюро'], ['cards', 'Карточки'], ['source', 'Источник'], ['notes', 'Заметки']
+];
+var BRAND_CATEGORIES = ['Одежда', 'Обувь', 'Сумки', 'Аксессуары', 'Украшения', 'Керамика', 'Для дома', 'Детское', 'Уходы', 'Художники', 'Фотографы'];
+var BRAND_STATUSES = ['не писали', 'написали', 'ответили', 'работали вместе', 'не подходит'];
 var KINDS = ['предмет', 'прием', 'механика', 'материал', 'кейс', 'мысль Даши'];
 
 var SHEETS = {
@@ -29,7 +36,8 @@ var SHEETS = {
   priemy: ['Словарь приемов', ['Прием', 'Что это значит', 'Почему работает', 'Как применить', 'Откуда']],
   rules: ['Правила', ['id', 'Дата', 'Тип', 'Текст', 'Откуда', 'Активно']],
   comments: ['Комментарии', ['Дата', 'Карточка', 'Поле', 'Комментарий', 'Что изменено', 'Вывод', 'Ответ Claude']],
-  spend: ['Расход', ['Дата', 'Действие', 'Модель', 'Токены на вход', 'Токены на выход', 'Стоимость, $']]
+  spend: ['Расход', ['Дата', 'Действие', 'Модель', 'Токены на вход', 'Токены на выход', 'Стоимость, $']],
+  brands: ['Бренды', BRAND_FIELDS.map(function (f) { return f[1]; })]
 };
 
 var PRIEMY_START = [
@@ -246,6 +254,9 @@ function doPost(e) {
     if (a === 'import') return json_({ok: true, card: importCard_(req.card || {}, req.photoUrls || [], req.photos || [])});
     if (a === 'savePriem') return json_({ok: true, priemy: savePriem_(req.priem || {})});
     if (a === 'addPhotos') return json_({ok: true, card: addPhotos_(req.id, req.photos || [])});
+    if (a === 'brands') return json_({ok: true, brands: listBrands_(), categories: BRAND_CATEGORIES, statuses: BRAND_STATUSES});
+    if (a === 'saveBrand') return json_({ok: true, brand: saveBrand_(req.brand || {})});
+    if (a === 'importBrands') return json_({ok: true, added: importBrands_(req.brands || [])});
     if (a === 'setPhotos') return json_({ok: true, card: updateCard_(req.id, {photos: (req.photos || []).join(',')}, true)});
     return json_({ok: false, error: 'Неизвестное действие'});
   } catch (err) {
@@ -297,6 +308,62 @@ function updateCard_(id, fields, any) {
   var c = getCard_(id);
   Object.keys(fields).forEach(function (k) { if (any || EDITABLE.indexOf(k) >= 0) c[k] = fields[k]; });
   writeCard_(c); return c;
+}
+
+/* ---------- бренды ---------- */
+
+function brandSheet_() {
+  var ss = ss_(); var sh = ss.getSheetByName(SHEETS.brands[0]);
+  if (!sh) { sh = ss.insertSheet(SHEETS.brands[0]); sh.appendRow(SHEETS.brands[1]); sh.setFrozenRows(1); }
+  return sh;
+}
+
+function rowToBrand_(row) {
+  var b = {};
+  BRAND_FIELDS.forEach(function (f, i) { var v = row[i]; b[f[0]] = (v instanceof Date) ? v.toISOString() : String(v === null || v === undefined ? '' : v); });
+  return b;
+}
+
+function listBrands_() {
+  var sh = brandSheet_(); var n = sh.getLastRow(); if (n < 2) return [];
+  return sh.getRange(2, 1, n - 1, BRAND_FIELDS.length).getValues().map(rowToBrand_).filter(function (b) { return b.id; });
+}
+
+function newBrandId_() {
+  return 'br' + Utilities.formatDate(new Date(), 'Europe/Moscow', 'yyMMdd-HHmmss') + '-' + Utilities.getUuid().slice(0, 6);
+}
+
+function saveBrand_(b) {
+  var sh = brandSheet_(); var n = sh.getLastRow();
+  if (!String(b.name || '').trim()) throw new Error('У бренда нет названия');
+  if (b.id && n >= 2) {
+    var ids = sh.getRange(2, 1, n - 1, 1).getValues();
+    for (var i = 0; i < ids.length; i++) if (String(ids[i][0]) === String(b.id)) {
+      var cur = rowToBrand_(sh.getRange(i + 2, 1, 1, BRAND_FIELDS.length).getValues()[0]);
+      BRAND_FIELDS.forEach(function (f) { if (f[0] !== 'id' && f[0] !== 'created' && b[f[0]] !== undefined) cur[f[0]] = b[f[0]]; });
+      sh.getRange(i + 2, 1, 1, BRAND_FIELDS.length).setValues([BRAND_FIELDS.map(function (f) { return cur[f[0]]; })]);
+      return cur;
+    }
+  }
+  var nb = {}; BRAND_FIELDS.forEach(function (f) { nb[f[0]] = b[f[0]] === undefined ? '' : b[f[0]]; });
+  nb.id = newBrandId_(); nb.created = new Date().toISOString(); if (!nb.status) nb.status = 'не писали';
+  sh.appendRow(BRAND_FIELDS.map(function (f) { return nb[f[0]]; }));
+  return nb;
+}
+
+function importBrands_(list) {
+  var lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+    var sh = brandSheet_(); var now = new Date().toISOString();
+    var rows = list.map(function (b, i) {
+      var nb = {}; BRAND_FIELDS.forEach(function (f) { nb[f[0]] = b[f[0]] === undefined ? '' : b[f[0]]; });
+      if (!nb.id) nb.id = 'br' + Utilities.formatDate(new Date(), 'Europe/Moscow', 'yyMMdd-HHmmss') + '-' + ('000' + i).slice(-4) + Utilities.getUuid().slice(0, 4);
+      if (!nb.created) nb.created = now; if (!nb.status) nb.status = 'не писали';
+      return BRAND_FIELDS.map(function (f) { return nb[f[0]]; });
+    });
+    if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, BRAND_FIELDS.length).setValues(rows);
+    return rows.length;
+  } finally { lock.releaseLock(); }
 }
 
 function listPriemy_() {

@@ -77,6 +77,7 @@
 <nav id="nav">
   <button data-tab="add">Добавить</button>
   <button data-tab="list">Карточки</button>
+  <button data-tab="brands">Бренды</button>
   <button data-tab="priemy">Приемы</button>
   <button data-tab="rules">Правила</button>
 </nav>
@@ -199,6 +200,8 @@
     if (t === 'rules') renderRules();
     if (t === 'priemy') renderPriemy();
     if (t === 'priem') renderPriem(arg);
+    if (t === 'brands') renderBrands();
+    if (t === 'brand') renderBrand(arg);
   }
 
   /* ---------- вход ---------- */
@@ -526,6 +529,7 @@
       });
       wrap.appendChild(lk);
     }
+    cardBrandsField(c, wrap);
     var all = el('div');
     wrap.appendChild(el('div', { 'class': 'field' }, [el('div', { 'class': 'fn', text: 'Комментарий к карточке целиком' }), all]));
     commentBox(c, '', '', all, true);
@@ -686,6 +690,201 @@
     });
   }
 
+  /* ---------- бренды ---------- */
+  var brands = { list: [], categories: [], statuses: [], loaded: false, q: '', cat: '', city: '', status: '' };
+  function loadBrands(force) {
+    if (brands.loaded && !force) return Promise.resolve();
+    return idbGet('kv', 'brands').then(function (c) {
+      if (c && c.list && !brands.loaded) { brands.list = c.list; brands.categories = c.categories; brands.statuses = c.statuses; brands.loaded = true; if (tab === 'brands') drawBrandsNow(); }
+      return call('brands');
+    }).then(function (j) {
+      brands.list = j.brands; brands.categories = j.categories; brands.statuses = j.statuses; brands.loaded = true;
+      idbPut('kv', { brands: { list: brands.list, categories: brands.categories, statuses: brands.statuses } });
+    });
+  }
+  var drawBrandsNow = function () {};
+  function saveBrandsCache() { idbPut('kv', { brands: { list: brands.list, categories: brands.categories, statuses: brands.statuses } }); }
+  function findBrand(id) { for (var i = 0; i < brands.list.length; i++) if (brands.list[i].id === id) return brands.list[i]; return null; }
+  function replaceBrand(b) {
+    for (var i = 0; i < brands.list.length; i++) if (brands.list[i].id === b.id) { brands.list[i] = b; saveBrandsCache(); return; }
+    brands.list.unshift(b); saveBrandsCache();
+  }
+  function cardIds(b) { return String(b.cards || '').split(',').map(function (s) { return s.trim(); }).filter(String); }
+  function brandsOfCard(id) { return brands.list.filter(function (b) { return cardIds(b).indexOf(id) >= 0; }); }
+  function statusClass(s) { return s === 'не писали' || !s ? 'badge wait' : (s === 'не подходит' ? 'badge warn' : 'badge'); }
+  function cityList() {
+    var m = {};
+    brands.list.forEach(function (b) { String(b.city || '').split(',').forEach(function (c) { c = c.trim(); if (c) m[c] = (m[c] || 0) + 1; }); });
+    return Object.keys(m).sort(function (a, b) { return m[b] - m[a]; });
+  }
+  function sel(first, opts, val, fn) {
+    var s = el('select', {}, [el('option', { value: '', text: first })].concat(opts.map(function (o) { return el('option', { value: o, text: o }); })));
+    s.value = val; s.onchange = function () { fn(s.value); }; return s;
+  }
+  function renderBrands() {
+    app.innerHTML = '';
+    var box = el('div');
+    app.appendChild(el('button', { 'class': 'btn green small', text: '+ Новый бренд', onclick: function () { go('brand', '') ; } }));
+    app.appendChild(box);
+    if (!brands.loaded) box.appendChild(el('div', { 'class': 'empty', text: 'Загружаю бренды…' }));
+    drawBrandsNow = function () { if (tab === 'brands') drawBrands(box); };
+    loadBrands().then(drawBrandsNow).catch(function (e) {
+      box.innerHTML = '';
+      box.appendChild(el('div', { 'class': 'empty', text: /Неизвестное действие/.test(e.message) ? 'Раздел заработает после обновления посредника в Apps Script (новая версия развертывания).' : 'Не загрузились бренды: ' + e.message }));
+    });
+  }
+  function drawBrands(box) {
+    box.innerHTML = '';
+    var q = el('input', { type: 'search', placeholder: 'Поиск по названию, описанию, ссылкам', value: brands.q });
+    var grid = el('div'), counter = el('div', { 'class': 'hint' });
+    q.oninput = function () { brands.q = q.value; draw(); };
+    box.appendChild(el('div', { style: 'margin:12px 0 8px' }, [q]));
+    box.appendChild(el('div', { 'class': 'filters' }, [
+      sel('Все категории', brands.categories, brands.cat, function (v) { brands.cat = v; draw(); }),
+      sel('Все города', cityList(), brands.city, function (v) { brands.city = v; draw(); }),
+      sel('Любой статус', brands.statuses, brands.status, function (v) { brands.status = v; draw(); })
+    ]));
+    box.appendChild(counter); box.appendChild(grid);
+    var list = [], shown = 0, PAGE = 60, sentinel = el('div', { style: 'height:1px' });
+    function row(b) {
+      var n = cardIds(b).length;
+      return el('div', { 'class': 'rule', style: 'cursor:pointer', onclick: function () { go('brand', b.id); } }, [
+        el('div', { style: 'display:flex;justify-content:space-between;gap:8px;align-items:center' }, [
+          el('b', { text: b.name }), el('span', { 'class': statusClass(b.status), text: b.status || 'не писали' })
+        ]),
+        el('div', { 'class': 'rt', style: 'margin-top:4px' , text: [b.category, b.city, n ? 'карточек: ' + n : ''].filter(String).join(' · ') }),
+        b.what ? el('div', { style: 'font-size:14px', text: b.what.length > 160 ? b.what.slice(0, 160) + '…' : b.what }) : null
+      ]);
+    }
+    function addPage() { list.slice(shown, shown + PAGE).forEach(function (b) { grid.insertBefore(row(b), sentinel); }); shown += PAGE; }
+    function draw() {
+      var ql = brands.q.trim().toLowerCase();
+      list = brands.list.filter(function (b) {
+        if (brands.cat && b.category !== brands.cat) return false;
+        if (brands.city && String(b.city).indexOf(brands.city) < 0) return false;
+        if (brands.status && (b.status || 'не писали') !== brands.status) return false;
+        if (ql && [b.name, b.what, b.site, b.socials, b.contact, b.notes, b.city].join(' ').toLowerCase().indexOf(ql) < 0) return false;
+        return true;
+      }).sort(function (a, b) { return a.name.localeCompare(b.name, 'ru'); });
+      counter.textContent = 'Найдено: ' + list.length;
+      grid.innerHTML = ''; grid.appendChild(sentinel); shown = 0; addPage();
+    }
+    new IntersectionObserver(function (es) { if (es[0].isIntersecting && shown < list.length) addPage(); }, { rootMargin: '600px' }).observe(sentinel);
+    draw();
+  }
+  var BRAND_EDIT = [['name', 'Название'], ['category', 'Категория'], ['city', 'Город'], ['what', 'Что делают'], ['site', 'Сайт'], ['socials', 'Соцсети'], ['contact', 'Контакт для связи'], ['notes', 'Заметки']];
+  function linkify(v) {
+    var d = el('div', { 'class': 'fv' });
+    String(v).split(/[\s,]+/).filter(String).forEach(function (u) {
+      var href = /^https?:/.test(u) ? u : (/^@/.test(u) ? 'https://t.me/' + u.slice(1) : (/\./.test(u) ? 'https://' + u : ''));
+      d.appendChild(href ? el('a', { href: href, target: '_blank', rel: 'noopener', text: u, style: 'display:block;word-break:break-all' }) : el('div', { text: u }));
+    });
+    return d;
+  }
+  function renderBrand(id) {
+    app.innerHTML = '';
+    var wrap = el('div', { 'class': 'card' });
+    wrap.appendChild(el('button', { 'class': 'btn ghost small', text: '← Бренды', onclick: function () { go('brands'); } }));
+    var b = id ? findBrand(id) : null;
+    if (!b) { renderBrandForm(wrap, { status: 'не писали' }); app.appendChild(wrap); return; }
+    wrap.appendChild(el('h2', { text: b.name }));
+    wrap.appendChild(el('div', { 'class': 'meta', text: [b.category, b.city].filter(String).join(' · ') }));
+    var st = sel('—', brands.statuses, b.status || 'не писали', function (v) {
+      call('saveBrand', { brand: { id: b.id, status: v } }).then(function (j) { replaceBrand(j.brand); toast('Статус: ' + v); }).catch(function (e) { toast(e.message, 5000); });
+    });
+    st.options[0].disabled = true;
+    wrap.appendChild(el('div', { 'class': 'field' }, [el('div', { 'class': 'fn', text: 'Статус для бюро' }), st]));
+    BRAND_EDIT.slice(3).forEach(function (f) {
+      var v = b[f[0]]; if (!v) return;
+      var fv = (f[0] === 'site' || f[0] === 'socials' || f[0] === 'contact') ? linkify(v) : el('div', { 'class': 'fv', text: v });
+      wrap.appendChild(el('div', { 'class': 'field' }, [el('div', { 'class': 'fn', text: f[1] }), fv]));
+    });
+    if (b.source) {
+      var sm = /^([^:]*):\s*(http.*)$/.exec(b.source);
+      wrap.appendChild(el('div', { 'class': 'field' }, sm ? [el('div', { 'class': 'fn', text: 'Откуда' }), el('div', { 'class': 'fv', text: sm[1] }), linkify(sm[2])] : [el('div', { 'class': 'fn', text: 'Откуда' }), el('div', { 'class': 'fv', text: b.source })]));
+    }
+    // карточки
+    var cf = el('div', { 'class': 'field' }, [el('div', { 'class': 'fn', text: 'Карточки идей' })]);
+    var chips = el('div'); cf.appendChild(chips);
+    function drawChips() {
+      chips.innerHTML = '';
+      var ids = cardIds(b);
+      if (!ids.length) chips.appendChild(el('div', { 'class': 'hint', text: 'Пока не привязаны. Привяжи идею или прием, под которые подходит бренд.' }));
+      ids.forEach(function (cid) {
+        var c = findCard(cid);
+        chips.appendChild(el('span', { 'class': 'linkchip', text: (c ? c.title : cid), onclick: function () { if (c) go('card', cid); } }));
+        chips.appendChild(el('span', { 'class': 'linkchip', text: '×', title: 'Отвязать', onclick: function () { setCards(b, ids.filter(function (x) { return x !== cid; }), drawChips); } }));
+      });
+    }
+    drawChips();
+    cf.appendChild(cardPicker(function (c) { var ids = cardIds(b); if (ids.indexOf(c.id) < 0) ids.push(c.id); setCards(b, ids, drawChips); }));
+    wrap.appendChild(cf);
+    var slot = el('div');
+    wrap.appendChild(el('div', { style: 'margin-top:18px' }, [el('button', { 'class': 'btn ghost small', text: 'Править', onclick: function () { slot.innerHTML = ''; renderBrandForm(slot, b); } })]));
+    wrap.appendChild(slot);
+    app.appendChild(wrap);
+  }
+  function setCards(b, ids, after) {
+    call('saveBrand', { brand: { id: b.id, cards: ids.join(',') } }).then(function (j) { replaceBrand(j.brand); b.cards = j.brand.cards; after(); toast('Сохранено'); }).catch(function (e) { toast(e.message, 5000); });
+  }
+  function cardPicker(onPick) {
+    var inp = el('input', { type: 'search', placeholder: 'Найти карточку и привязать', style: 'margin-top:8px' });
+    var res = el('div');
+    inp.oninput = function () {
+      res.innerHTML = ''; var ql = inp.value.trim().toLowerCase(); if (ql.length < 2) return;
+      state.cards.filter(function (c) { return c.archived !== 'да' && (String(c.title) + ' ' + String(c.what)).toLowerCase().indexOf(ql) >= 0; }).slice(0, 12).forEach(function (c) {
+        res.appendChild(el('span', { 'class': 'linkchip', text: '+ ' + c.title, onclick: function () { inp.value = ''; res.innerHTML = ''; onPick(c); } }));
+      });
+    };
+    return el('div', {}, [inp, res]);
+  }
+  function brandPicker(onPick) {
+    var inp = el('input', { type: 'search', placeholder: 'Найти бренд и привязать', style: 'margin-top:8px' });
+    var res = el('div');
+    inp.oninput = function () {
+      res.innerHTML = ''; var ql = inp.value.trim().toLowerCase(); if (ql.length < 2) return;
+      brands.list.filter(function (b) { return (b.name + ' ' + b.what).toLowerCase().indexOf(ql) >= 0; }).slice(0, 12).forEach(function (b) {
+        res.appendChild(el('span', { 'class': 'linkchip', text: '+ ' + b.name, onclick: function () { inp.value = ''; res.innerHTML = ''; onPick(b); } }));
+      });
+    };
+    return el('div', {}, [inp, res]);
+  }
+  function renderBrandForm(slot, b) {
+    var inputs = {};
+    BRAND_EDIT.forEach(function (f) {
+      var i;
+      if (f[0] === 'category') { i = el('select', {}, brands.categories.map(function (o) { return el('option', { value: o, text: o }); })); i.value = b.category || brands.categories[0] || ''; }
+      else if (f[0] === 'what' || f[0] === 'notes' || f[0] === 'contact') i = el('textarea', { style: 'min-height:70px' });
+      else i = el('input', { type: 'text' });
+      if (f[0] !== 'category') i.value = b[f[0]] || '';
+      inputs[f[0]] = i;
+      slot.appendChild(el('label', { text: f[1] })); slot.appendChild(i);
+    });
+    slot.appendChild(el('div', { 'class': 'hint', text: 'Соцсети и контакты – ссылками или @ником, можно несколько через пробел.' }));
+    var save = el('button', { 'class': 'btn wide', text: 'Сохранить' });
+    save.onclick = function () {
+      var nb = { id: b.id || '' }; Object.keys(inputs).forEach(function (k) { nb[k] = inputs[k].value.trim(); });
+      if (!nb.name) { toast('Нужно название'); return; }
+      if (!b.id) { nb.status = 'не писали'; nb.source = 'Мерчиндер, вручную'; }
+      save.disabled = true;
+      call('saveBrand', { brand: nb }).then(function (j) { replaceBrand(j.brand); toast('Сохранено'); go('brand', j.brand.id); })
+        .catch(function (e) { save.disabled = false; toast(e.message, 5000); });
+    };
+    slot.appendChild(save);
+  }
+  function cardBrandsField(c, wrap) {
+    if (!brands.loaded) return;
+    var f = el('div', { 'class': 'field' }, [el('div', { 'class': 'fn', text: 'Бренды' })]);
+    var chips = el('div'); f.appendChild(chips);
+    function draw() {
+      chips.innerHTML = '';
+      brandsOfCard(c.id).forEach(function (b) { chips.appendChild(el('span', { 'class': 'linkchip', text: b.name, onclick: function () { go('brand', b.id); } })); });
+    }
+    draw();
+    f.appendChild(brandPicker(function (b) { var ids = cardIds(b); if (ids.indexOf(c.id) < 0) { ids.push(c.id); setCards(b, ids, draw); } }));
+    wrap.appendChild(f);
+  }
+
   /* ---------- запуск ---------- */
   function start() {
     document.getElementById('nav').style.display = '';
@@ -699,7 +898,7 @@
       }
     }).then(loadCards).then(function (changed) {
       if (changed && tab === 'list' && redrawList) redrawList();
-      processStale(); loadThumbs();
+      processStale(); loadThumbs(); loadBrands().catch(function () {});
     }).catch(function (e) {
       if (/код/i.test(e.message)) { store('code', null); renderLogin(e.message); } else toast('Не загрузились карточки: ' + e.message, 5000);
     });
